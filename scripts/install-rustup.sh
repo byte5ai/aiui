@@ -20,6 +20,23 @@ RUSTUP_VERSION="1.29.2"
 
 if command -v rustup >/dev/null 2>&1; then
   echo "install-rustup: rustup already on PATH ($(rustup --version 2>/dev/null | head -1 || true)) — nothing to install."
+  # A rustup on PATH does not mean its proxies are. The macrunner image now
+  # ships Homebrew's rustup, which is keg-only: only `rustup` is linked into
+  # the Homebrew prefix, while `rustc`, `cargo` and `cargo-clippy` sit next
+  # to the real binary in `$(brew --prefix rustup)/bin`. The toolchain
+  # action then installs the pinned toolchain and fails on its first
+  # `rustc +<version>` with "command not found". Put that directory on PATH.
+  if ! command -v rustc >/dev/null 2>&1; then
+    PROXY_DIR="$(dirname "$(readlink -f "$(command -v rustup)")")"
+    if [ ! -x "$PROXY_DIR/rustc" ]; then
+      echo "install-rustup: FAIL — rustup is on PATH but rustc is not, and $PROXY_DIR holds no rustc proxy." >&2
+      exit 1
+    fi
+    if [ -n "${GITHUB_PATH:-}" ]; then
+      echo "$PROXY_DIR" >> "$GITHUB_PATH"
+    fi
+    echo "install-rustup: rustc proxy not on PATH — added $PROXY_DIR."
+  fi
   exit 0
 fi
 
