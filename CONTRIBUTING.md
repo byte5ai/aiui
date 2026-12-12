@@ -24,6 +24,7 @@ aiui/
 ├── scripts/
 │   ├── assert-rust-toolchain.sh        rustc matches rust-toolchain.toml
 │   ├── assert-tauri-cli.sh             the bundler is the one package-lock.json locks
+│   ├── check-ci-batch.sh               release gate: the commit has a green CI batch
 │   ├── check-doc-claims.sh             no surface promises an install without a click
 │   ├── check-i18n-parity.sh            en/de catalogs agree, no hardcoded German
 │   ├── check-leaks.sh                  no private infrastructure in this public repo
@@ -96,6 +97,28 @@ no scheduled workflows in this repo) runs the suite against that
 freshly-resolved set, which is how an upstream break surfaces here instead of
 on someone's remote. Dispatch it before a release.
 
+## CI
+
+`ci.yml` has two halves (#319):
+
+- **Every pull request** runs the light half: the Linux guards, `aiui-mcp` on
+  Linux, macOS and Windows, and the companion's frontend checks on Linux
+  (`npm audit`, `svelte-check`, the vitest suite). Nothing runs again after
+  the merge.
+- **The batch** runs every job, adding the Tauri companion on macOS and
+  Windows (`cargo test`, `clippy`, the NSIS installer; up to 16–19 min cold).
+  It runs only when dispatched on `main`, after a series of merges and before
+  every release:
+
+  ```sh
+  gh workflow run ci.yml --ref main --repo byte5ai/aiui
+  ```
+
+  One batch covers every merge since the last one. A red batch is fixed, or
+  its merge reverted, before anything else is merged. If the cause lay
+  outside the repo (runner, network), rerun only the failed jobs:
+  `gh run rerun <run-id> --failed`.
+
 ## Releasing
 
 **Releases run exclusively in GitHub Actions.** Not locally, not on the
@@ -134,7 +157,9 @@ red test never reaches the signing keychain.
 
 Builds on the project's own macOS runner (`macrunner`, Xcode 27; the
 binary must stay arm64 with the minimum macOS from `tauri.conf.json`),
-refuses a commit whose `ci.yml` run on `main` is not green, Developer-ID-signs + notarizes via the App Store
+refuses a commit without a green CI batch (`scripts/check-ci-batch.sh`: the
+newest dispatched `ci.yml` run on `main` for that commit, every job green),
+Developer-ID-signs + notarizes via the App Store
 Connect API key, produces the DMG + signed updater bundle + `latest.json`,
 publishes `aiui-mcp` to PyPI, then tags and cuts the GitHub release **as a
 draft**, and dispatches the Windows workflow.
@@ -197,7 +222,7 @@ The Windows `.exe` ships **unsigned** — no Authenticode certificate, so
 SmartScreen warns on first launch. That is a deliberate v1 decision, not
 an oversight.
 
-Note that this differs from the per-push CI build: CI uses
+Note that this differs from the CI batch build: CI uses
 `tauri.ci.conf.json` (`createUpdaterArtifacts: false`) and produces the
 unsigned `.exe`. The updater signature (`<installer>.exe.sig`) that the
 update feed needs comes from `release-windows.yml` alone.

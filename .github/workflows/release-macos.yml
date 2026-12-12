@@ -58,7 +58,7 @@ on:
 
 permissions:
   contents: write # tag push + release creation
-  actions: write # dispatch release-windows.yml (#190); read ci.yml runs (F-03)
+  actions: write # dispatch release-windows.yml (#190); read the ci.yml batch run (F-03, #319)
 
 concurrency:
   group: release-macos
@@ -136,21 +136,19 @@ jobs:
       # still going — the release's own pre-checks below are a subset (no
       # clippy, vitest, svelte-check, npm audit, i18n parity, pin guard,
       # ruff or Windows leg). Fail fast instead of signing an unverified
-      # commit; re-dispatch once CI has finished.
-      - name: Guard — CI is green for this commit
+      # commit.
+      #
+      # #319: pull requests run only the light half of ci.yml and there is
+      # no run after the merge, so "green" means the CI batch: a dispatched
+      # ci.yml run on main for this very commit, completed, every job of its
+      # latest attempt green, the macOS and Windows companion legs included.
+      # The gate never starts a batch; dispatch one
+      # (`gh workflow run ci.yml --ref main`) and re-dispatch the release once
+      # it is green.
+      - name: Guard — CI batch is green for this commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          RUNS="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
-            --commit "$GITHUB_SHA" --event push --limit 20 \
-            --json status,conclusion,databaseId)"
-          echo "ci.yml runs for $GITHUB_SHA: $RUNS"
-          GREEN="$(printf '%s' "$RUNS" | python3 -c 'import json,sys; runs=json.load(sys.stdin); print(sum(1 for r in runs if r["status"]=="completed" and r["conclusion"]=="success"))')"
-          [ "$GREEN" -ge 1 ] || {
-            echo "no successful ci.yml run for $GITHUB_SHA yet — wait for CI on main to finish green, then re-dispatch"
-            exit 1
-          }
+        run: ./scripts/check-ci-batch.sh "$GITHUB_SHA"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
