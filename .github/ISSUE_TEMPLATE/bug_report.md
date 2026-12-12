@@ -1,7 +1,7 @@
 ---
 name: Bug report
 about: Something is broken or behaves unexpectedly
-labels: bug
+type: Bug
 ---
 
 **aiui version** (visible as the chip in Settings, e.g. `v0.2.2 (build … sha:…)`):

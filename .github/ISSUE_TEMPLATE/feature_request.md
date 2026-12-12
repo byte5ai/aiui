@@ -1,7 +1,7 @@
 ---
 name: Feature request
 about: A new widget, a new integration, a better default
-labels: enhancement
+type: Feature
 ---
 
 **The situation today** — what's painful or impossible right now?
