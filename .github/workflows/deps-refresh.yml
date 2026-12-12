@@ -25,6 +25,8 @@ jobs:
   unlocked:
     name: aiui-mcp against the newest resolvable deps
     runs-on: ubuntu-24.04
+    # Hang protection: ~3× the measured runs (2.5–2.7 min).
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash

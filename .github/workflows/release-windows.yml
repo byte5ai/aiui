@@ -85,7 +85,11 @@ concurrency:
 jobs:
   build-and-attach:
     name: Build signed Windows installer + attach to release
-    runs-on: windows-latest
+    # Pinned image, the same one ci.yml builds on (windows-latest pointed at it
+    # on 2026-12-11): the MSVC toolchain that links the installer is part of it.
+    runs-on: windows-2025-vs2026
+    # Hang protection: ~3× the measured runs (10.0–11.2 min).
+    timeout-minutes: 35
     steps:
       # #192: every `uses:` below is pinned to a full commit SHA. This job
       # holds the minisign updater private key, and aiui installs its own
