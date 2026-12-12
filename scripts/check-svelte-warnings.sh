@@ -17,7 +17,7 @@
 # baseline is a PR adding warnings.
 #
 # Run locally:  scripts/check-svelte-warnings.sh
-# CI:           .github/workflows/ci.yml -> job `companion`
+# CI:           .github/workflows/ci.yml -> job `companion-frontend`
 
 set -euo pipefail
 

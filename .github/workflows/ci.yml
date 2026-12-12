@@ -1,30 +1,97 @@
 name: CI
 
+# Two halves (#319; CI standard, solo tier, cost rules 9, 12 and 13):
+#
+# - Every pull request runs the light half: the Linux guards, aiui-mcp on
+#   Linux, macOS and Windows (2–4 min a leg) and the companion's frontend
+#   checks on Linux. There is no `push` trigger: a change is checked once, in
+#   its PR, not a second time after the merge.
+# - A manual dispatch on main, "the batch", runs every job: the light half
+#   plus the Tauri companion on macOS and Windows (cargo test, clippy, the
+#   NSIS bundle; up to 16–19 min cold). Dispatch it after a series of merges
+#   and before every release:
+#
+#       gh workflow run ci.yml --ref main --repo byte5ai/aiui
+#
+#   One batch covers every merge since the last one. release-macos.yml
+#   refuses a commit without a green batch (scripts/check-ci-batch.sh). A red
+#   batch is fixed, or its merge reverted, before anything else is merged.
 on:
-  push:
-    branches: [main]
   # No base-branch filter (#222). `pull_request.branches` matches the BASE,
   # so `[main]` meant a PR stacked on another feature branch got no checks
   # at all — not a failure, not a skip, simply nothing. That is the inverse
   # of what you want: a stacked PR is by construction the one touching code
   # another unmerged change also touches, and a missing check looks like a
   # passing one at a glance.
-  #
-  # `push` keeps its filter, so a branch push does not trigger a second run
-  # alongside the PR event; the concurrency group below collapses
-  # superseded runs either way.
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# PR runs: a new push cancels the superseded run. A dispatched batch is never
+# cancelled; a second dispatch waits for the first.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The companion's light half, on every PR and in the batch (#319): what
+  # needs neither Rust nor a particular platform. Linux suffices — the vitest
+  # suite is DOM-free or jsdom, and appdmg (the only platform-bound
+  # dependency, `os: darwin`) is optional and skipped. Measured on Linux:
+  # `npm ci` plus all three checks in 22 s.
+  companion-frontend:
+    name: Companion frontend checks
+    runs-on: ubuntu-24.04
+    # Hang protection: the job takes 1–2 min.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: companion/package-lock.json
+
+      - name: Install frontend deps
+        working-directory: companion
+        run: npm ci
+
+      # #212: npm audit is the gate — a new *high* advisory against the pinned
+      # lockfile turns the PR red; moderates ride dependabot's weekly PRs
+      # (.github/dependabot.yml) rather than blocking unrelated work.
+      # `--omit=optional` exempts appdmg (an optionalDependency used only by
+      # release-macos.yml's DMG build, fed only our own src-tauri/dmg/
+      # background.png — no attacker input); npm's "fix" is a downgrade to
+      # appdmg@0.1.0 that cannot build the DMG.
+      - name: npm audit (production + dev, optional deps exempt)
+        working-directory: companion
+        run: npm audit --audit-level=high --omit=optional
+
+      # #210: fails on any error and on any warning ABOVE the recorded
+      # baseline, so the count can only fall. Lower it in the script when it does.
+      - name: Svelte type-check (errors + warning baseline)
+        run: ./scripts/check-svelte-warnings.sh
+
+      # The frontend vitest suite (a DOM-free unit half plus a jsdom
+      # component half, both platform-independent): the form logic and the
+      # settings pane — what the user's answer actually IS (#206/#208) — the
+      # TypeScript update path (#197), and hostile-Mermaid sanitisation, which
+      # stops a dependency bump from reopening the classDef CSS-injection path
+      # or emptying diagrams the way #189 did (#212).
+      - name: Frontend tests
+        working-directory: companion
+        run: npm test
+
+  # The heavy half: only in the dispatched batch (#319), never on a PR.
+  # After the frontend checks, so a cheap failure does not start macrunner
+  # and the Windows runner.
   companion:
     name: Tauri companion (${{ matrix.label }})
+    if: github.event_name == 'workflow_dispatch'
+    needs: companion-frontend
     # macOS on the own runner (macrunner, #291): a fresh VM per job, Xcode 27.
     # ci-lint: allow-CI006  Fork-PR-Approval: all external contributors; ephemere VM pro Job
     runs-on: ${{ matrix.os }}
@@ -110,33 +177,8 @@ jobs:
         working-directory: companion
         run: npm ci
 
-      # #212: npm audit is the gate — a new *high* advisory against the pinned
-      # lockfile turns the PR red; moderates ride dependabot's weekly PRs
-      # (.github/dependabot.yml) rather than blocking unrelated work.
-      # `--omit=optional` exempts appdmg (an optionalDependency used only by
-      # release-macos.yml's DMG build, fed only our own src-tauri/dmg/
-      # background.png — no attacker input); npm's "fix" is a downgrade to
-      # appdmg@0.1.0 that cannot build the DMG.
-      - name: npm audit (production + dev, optional deps exempt)
-        working-directory: companion
-        run: npm audit --audit-level=high --omit=optional
-
-      # #210: fails on any error and on any warning ABOVE the recorded
-      # baseline, so the count can only fall. Lower it in the script when it does.
-      - name: Svelte type-check (errors + warning baseline)
-        shell: bash
-        run: ./scripts/check-svelte-warnings.sh
-
-      # The frontend vitest suite, on every matrix leg (a DOM-free unit half
-      # plus a jsdom component half, both platform-independent): the form logic
-      # and the settings pane — what the user's answer actually IS (#206/#208) —
-      # the TypeScript update path (#197), and hostile-Mermaid sanitisation,
-      # which stops a dependency bump from reopening the classDef CSS-injection
-      # path or emptying diagrams the way #189 did (#212).
-      - name: Frontend tests
-        working-directory: companion
-        run: npm test
-
+      # The frontend checks run once, in `companion-frontend`; the build is
+      # needed here because the Tauri crate embeds `dist/` at compile time.
       - name: Vite build
         working-directory: companion
         run: npm run build
@@ -307,6 +349,11 @@ jobs:
       # A guard that silently stopped guarding would be worse than none.
       - name: Self-test the release-preconditions guard
         run: ./scripts/test-check-release-preconditions.sh
+
+      # #319: the gate release-macos.yml runs against the CI batch — a
+      # dispatched ci.yml run on main for the commit, every job green.
+      - name: Self-test the CI-batch release gate
+        run: ./scripts/test-check-ci-batch.sh
 
   mcp:
     name: aiui-mcp (${{ matrix.label }})
