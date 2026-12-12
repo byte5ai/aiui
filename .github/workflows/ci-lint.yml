@@ -1,0 +1,37 @@
+name: ci-lint
+
+# Checks this repo's workflows against the CI standard (tier solo, see
+# .github/engineering-standards.yml). This repo is public, so the linter is
+# copied into script/ci-lint (from engineering-standards 1.14.0) rather than
+# called as a reusable workflow. --strict: warnings fail the check too.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# PR runs: a new push cancels the old run. Manually dispatched runs (main
+# included) are never cancelled; a new one waits.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci-lint:
+    name: ci-lint
+    # Public repo: GitHub-hosted runners are free.
+    runs-on: ubuntu-24.04
+    # Hang protection: the run takes seconds.
+    timeout-minutes: 5
+    steps:
+      # SHA-pinned like every other `uses:` (scripts/check-workflow-pins.sh).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: ci-lint
+        env:
+          CI_LINT_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: bash script/ci-lint --strict --visibility "$CI_LINT_VISIBILITY"
