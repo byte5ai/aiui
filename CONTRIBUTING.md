@@ -252,6 +252,28 @@ For bug reports, please include:
 - Whether you hit it locally or via a remote host setup
 - What you did / expected / saw
 
+### How issues are classified
+
+Every issue has a **Type** (Bug, Feature or Task). Open issues have exactly
+one **Progress** value, optionally a **Priority** (Urgent, High, Medium,
+Low), and any number of tags (labels).
+
+- Bug: behaves differently than intended, regressions included.
+  Feature: changes what the product can do. Task: everything else.
+- Progress: Needs triage (opened from outside, not yet looked at), Accepted,
+  Needs info (waits for the reporter), In progress, Needs maintainer (waits
+  for a decision or approval), Blocked (external).
+- Whoever sets Needs info, Needs maintainer or Blocked says in a comment
+  what is missing.
+- Blocked by another issue: set the "blocked by" dependency.
+- An issue is declined by closing it as "Not planned" or "Duplicate", with a
+  comment.
+- Set field values through the API only with `POST …/issue-field-values`,
+  never with `PUT`.
+
+The issue templates set the Type; `.github/workflows/issue-progress.yml`
+sets the first Progress value on every new issue.
+
 ## Pull requests
 
 1. Keep changes focused. One PR, one concern.
